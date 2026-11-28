@@ -1,0 +1,4 @@
+# Config pandoc-plot : les diagrammes mermaid sortent en PDF vectoriel
+# ajusté au contenu (--pdfFit), au lieu d'un PNG basse résolution.
+mermaid:
+  command_line_arguments: --pdfFit
