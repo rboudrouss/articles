@@ -124,6 +124,23 @@ Also CamlIDL generates ~655 more stubs for Apron & GMP.
 
 \alert{Every call site bakes in what an OCaml value is, byte for byte, in memory.}
 
+## The build montage
+
+| library | version | manual trick |
+|:---|:---|:------|
+| OCaml runtime | 4.14.2 | `sak` is a *host* tool, rebuild with real `cc` |
+| GMP | 6.1.2 | n/a |
+| MPFR | 4.2.2 | n/a |
+| CamlIDL runtime | latest | 3 files, compiles as-is |
+| Apron | lastest | n/a |
+| LLVM/Clang | 9 | Crosscompilation & adapting the flags |
+| `Clang_to_ml.cc` | n/a | n/a (appart from linking the needed headers) |
+| Camlidl stubs | n/a | Generated C files & compiled them |
+
+OCaml 4.14, not 5: the target is wasm32, and OCaml 5 dropped 32-bit.  
+Several dependencies compiled with **no patch at all**.
+
+
 ## Binding 1435 externals without dlopen
 
 Bytecode never calls C directly: `C_CALLn <index>` is resolved *by name*
@@ -144,22 +161,6 @@ flowchart LR
 Scan every C/C++ source for stubs, emit a **superset** table (runtime core,
 `unix` (131), `str`, bigarray, **655 camlidl** Apron/GMP stubs)
 so every primitive resolves **inside the module**, no `dlopen` ever.
-
-## The build montage
-
-| library | version | manual trick |
-|:---|:---|:------|
-| OCaml runtime | 4.14.2 | `sak` is a *host* tool, rebuild with real `cc` |
-| GMP | 6.1.2 | n/a |
-| MPFR | 4.2.2 | n/a |
-| CamlIDL runtime | latest | 3 files, compiles as-is |
-| Apron | lastest | n/a |
-| LLVM/Clang | 9 | Crosscompilation & adapting the flags |
-| `Clang_to_ml.cc` | n/a | n/a (appart from linking the needed headers) |
-| Camlidl stubs | n/a | Generated C files & compiled them |
-
-OCaml 4.14, not 5: the target is wasm32, and OCaml 5 dropped 32-bit.  
-Several dependencies compiled with **no patch at all**.
 
 ## The final link
 
@@ -239,7 +240,7 @@ qualifies $\to$ effective address $\approx$ 4 GiB $\to$ the bounds check \alert{
 ```{=latex}
 \begin{Verbatim}[commandchars=\\\{\}]
 ;; ((unsigned char *) v)
-;;      [-sizeof(value)]
+;;      \hlbad{[-sizeof(value)]}
 (func $tag_old (param i32)
                (result i32)
   local.get 0
@@ -253,7 +254,7 @@ qualifies $\to$ effective address $\approx$ 4 GiB $\to$ the bounds check \alert{
 ```{=latex}
 \begin{Verbatim}[commandchars=\\\{\}]
 ;; ((unsigned char *) v)
-;;      [-(int)sizeof(value)]
+;;      \hlgood{[-(int)sizeof(value)]}
 (func $tag_fixed (param i32)
                  (result i32)
   local.get 0
@@ -271,9 +272,6 @@ qualifies $\to$ effective address $\approx$ 4 GiB $\to$ the bounds check \alert{
 The fix: cast to *signed* before negating, since a negative displacement
 can't be folded into `offset=N`. (re-verified with the project's `emcc` 4.0.22)
 
-\small The fold is backend luck: `wasi-sdk` clang 18 declines it.
-The fix removes the bet entirely.
-
 ## and at runtime, in the browser {.standout}
 
 \Large\texttt{unhandled type:}\
@@ -286,13 +284,10 @@ the sources MOPSA parses are now typed for a 32-bit ABI.
 
 - **x86-64**: `va_list` is an array $\to$ decays to a pointer, handled
 - **32-bit**: a scalar `void *`, passed *by reference* to
-  `__builtin_va_start` $\to$ an `LValueReferenceType`,
-  a case the type translator never needed before
+  `__builtin_va_start` $\to$ an `LValueReferenceType`
 
 
-This broke parsing of the CPython stabs, and with them
-**all cross C/Python analysis**. The fix (a reference is ABI-equivalent
-to a pointer):
+The fix :
 
 ```ocaml
 | C.LValueReferenceType tq -> T_pointer (type_qual range tq), no_qual
